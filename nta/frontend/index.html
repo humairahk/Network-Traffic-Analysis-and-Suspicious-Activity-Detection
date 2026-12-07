@@ -1,0 +1,53 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Network Traffic Analyzer</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1b1f27;--mu:#667085;--bd:#e3e6eb;--ac:#2563eb;--hi:#dc2626;--md:#d97706;--lo:#2563eb}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1218;--card:#181c25;--tx:#e8eaf0;--mu:#98a2b3;--bd:#272c38;--ac:#6ea0ff}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+main{max-width:1100px;margin:auto;padding:24px 16px}h1{margin:0 0 4px;font-size:24px}p.sub{color:var(--mu);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px;margin-bottom:16px}
+.drop{border:2px dashed var(--bd);text-align:center;padding:28px;cursor:pointer}.drop.on{border-color:var(--ac)}
+button{background:var(--ac);color:#fff;border:0;border-radius:6px;padding:8px 14px;font:inherit;cursor:pointer;margin:4px 4px 4px 0}
+button.sec{background:transparent;color:var(--ac);border:1px solid var(--ac)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}.stat b{display:block;font-size:26px}.stat span{color:var(--mu);font-size:13px}
+h2{font-size:16px;margin:0 0 10px}.row{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13px}
+.row .k{flex:0 0 46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bar{flex:1;background:var(--bd);border-radius:4px;height:10px}.bar i{display:block;height:100%;background:var(--ac);border-radius:4px}
+.f{border-left:4px solid;padding:8px 12px;margin:8px 0;background:var(--bg);border-radius:0 6px 6px 0}.f small{color:var(--mu);display:block}
+.High{border-color:var(--hi)}.Medium{border-color:var(--md)}.Low{border-color:var(--lo)}
+.tag{font-size:11px;font-weight:600;padding:1px 7px;border-radius:10px;color:#fff;margin-right:6px}.tag.High{background:var(--hi)}.tag.Medium{background:var(--md)}.tag.Low{background:var(--lo)}
+svg{width:100%;height:80px}#err{color:var(--hi)}.hide{display:none}
+</style></head><body><main>
+<h1>Network Traffic Analysis &amp; Suspicious Activity Detection</h1>
+<p class="sub">Upload a Wireshark capture (.pcap / .pcapng) to get protocol statistics and security indicators.</p>
+<div class="card drop" id="drop"><b>Drop a capture file here or click to browse</b><br><small>Analyse only traffic you are authorised to inspect · max 50 MB</small>
+<input type="file" id="file" accept=".pcap,.pcapng,.cap" hidden></div>
+<div style="margin-bottom:16px"><button class="sec" id="sample">Load demo capture</button><span id="err"></span></div>
+<div id="out" class="hide">
+ <div class="grid" id="stats"></div><div style="height:16px"></div>
+ <div class="card"><h2>Packets over time</h2><svg id="tl" viewBox="0 0 600 80" preserveAspectRatio="none"></svg></div>
+ <div class="card"><h2>Security indicators</h2><div id="finds"></div><small id="disc" style="color:var(--mu)"></small><br><button id="dl">Download report (.md)</button></div>
+ <div class="grid" id="lists"></div>
+</div></main>
+<script>
+const $=id=>document.getElementById(id);let data=null;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtB=n=>n>1e6?(n/1e6).toFixed(2)+' MB':n>1e3?(n/1e3).toFixed(1)+' KB':n+' B';
+$('drop').onclick=()=>$('file').click();
+$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('on')};
+$('drop').ondragleave=()=>$('drop').classList.remove('on');
+$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('on');up(e.dataTransfer.files[0])};
+$('file').onchange=e=>up(e.target.files[0]);
+$('sample').onclick=()=>run(fetch('/api/sample'));
+function up(f){if(!f)return;const fd=new FormData();fd.append('file',f);run(fetch('/api/analyze',{method:'POST',body:fd}))}
+async function run(p){$('err').textContent=' Analysing…';try{const r=await p,j=await r.json();if(!r.ok)throw Error(j.error);data=j;$('err').textContent='';render()}catch(e){$('err').textContent=' '+e.message}}
+function bars(t,a){const m=Math.max(1,...a.map(x=>x.count));return `<div class="card"><h2>${t}</h2>`+(a.map(x=>`<div class="row"><span class="k" title="${esc(x.key)}">${esc(x.key)}</span><div class="bar"><i style="width:${x.count/m*100}%"></i></div><span>${x.count}</span></div>`).join('')||'<small>None</small>')+'</div>'}
+function render(){const s=data.summary;$('out').classList.remove('hide');
+$('stats').innerHTML=[['Packets',s.packets],['Data',fmtB(s.bytes)],['Duration',s.duration+' s'],['Unique IPs',s.unique_ips],['Indicators',s.findings]].map(x=>`<div class="card stat"><b>${x[1]}</b><span>${x[0]}</span></div>`).join('');
+const t=data.timeline,m=Math.max(1,...t),w=600/t.length;
+$('tl').innerHTML=t.map((v,i)=>`<rect x="${i*w}" y="${80-v/m*76}" width="${w-1}" height="${v/m*76}" fill="var(--ac)"/>`).join('');
+$('finds').innerHTML=data.findings.map(f=>`<div class="f ${f.severity}"><span class="tag ${f.severity}">${f.severity}</span><b>${esc(f.title)}</b><div>${esc(f.detail)}</div><small>${esc(f.evidence)}</small></div>`).join('')||'<p>No indicators detected.</p>';
+$('disc').textContent=data.disclaimer;
+$('lists').innerHTML=bars('Protocols',data.protocols)+bars('TCP flags',data.tcp_flags)+bars('Top sources',data.top_sources)+bars('Top destinations',data.top_destinations)+bars('Top conversations',data.conversations)+bars('DNS queries',data.dns)}
+$('dl').onclick=()=>{const s=data.summary;let md=`# Network Traffic Analysis Report\n\n| Parameter | Observation |\n|---|---|\n| Total packets | ${s.packets} |\n| Protocols | ${data.protocols.map(p=>p.key+' ('+p.count+')').join(', ')} |\n| Top source | ${data.top_sources[0]?.key} |\n| Top destination | ${data.top_destinations[0]?.key} |\n| DNS queries | ${data.dns.length} unique |\n\n## Findings\n\n`+data.findings.map(f=>`- **[${f.severity}] ${f.title}** – ${f.detail} _${f.evidence}_`).join('\n')+`\n\n_${data.disclaimer}_\n`;
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([md],{type:'text/markdown'}));a.download='report.md';a.click()};
+</script></body></html>
